@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "efm-jsonschema-lint"
+version = "0.1.0"
+description = "JSON Schema diagnostics for efm-langserver"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+dependencies = ["check-jsonschema>=0.40.0,<1"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+efm-jsonschema-lint = "efm_jsonschema_lint.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["efm_jsonschema_lint*"]
