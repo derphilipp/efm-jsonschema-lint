@@ -9,12 +9,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from . import __version__
 
 
 LOG = logging.getLogger("efm_jsonschema_lint")
+LINE_END = re.compile(r"[\r\n]")
 
 
 def strip_comments(text):
@@ -38,7 +39,11 @@ def strip_comments(text):
             i += 1
         elif text[i:i + 2] in ("//", "/*"):
             block = text[i + 1] == "*"
-            end = text.find("*/", i + 2) if block else text.find("\n", i + 2)
+            if block:
+                end = text.find("*/", i + 2)
+            else:
+                line_end = LINE_END.search(text, i + 2)
+                end = line_end.start() if line_end else -1
             if block and end == -1:
                 raise ValueError("Unterminated block comment")
             end = end + 2 if block else (len(text) if end == -1 else end)
@@ -98,8 +103,8 @@ def parse_path(path):
         return path
     if not isinstance(path, str):
         raise ValueError("Invalid path")
-    if path.startswith("#/"):
-        path = path[1:]
+    if path.startswith("#"):
+        path = unquote(path[1:])
     if path.startswith("/"):
         return [part.replace("~1", "/").replace("~0", "~") for part in path[1:].split("/")]
     if path in ("", "$", "#"):
@@ -130,7 +135,12 @@ def parse_path(path):
                     else:
                         i += 1
                 try:
-                    value = ast.literal_eval(path[start:i])
+                    # jsonschema's paths may contain literal control characters.
+                    literal = "".join(
+                        f"\\u{ord(char):04x}" if ord(char) < 32 else char
+                        for char in path[start:i]
+                    )
+                    value = ast.literal_eval(literal)
                 except (ValueError, SyntaxError):
                     raise ValueError("Invalid quoted key") from None
                 if not isinstance(value, str):
@@ -166,7 +176,12 @@ def locate(path, document, index, text):
                 raise ValueError("Invalid path")
             keys.append(part)
         offset = index[tuple(keys)]
-        return text.count("\n", 0, offset) + 1, offset - text.rfind("\n", 0, offset)
+        line = 1
+        line_start = 0
+        for match in re.finditer(r"\r\n|\r|\n", text[:offset]):
+            line += 1
+            line_start = match.end()
+        return line, offset - line_start + 1
     except (ValueError, KeyError, IndexError, TypeError):
         return 1, 1
 
@@ -191,6 +206,9 @@ def find_binary(explicit):
     if explicit:
         return explicit
     found = shutil.which("check-jsonschema")
+    if found:
+        return found
+    found = shutil.which("check-jsonschema", path=str(Path(sys.executable).parent))
     if found:
         return found
     candidates = []
@@ -278,7 +296,12 @@ def main(argv=None):
                 print(json.dumps(diagnostics, ensure_ascii=False))
             else:
                 for diagnostic in diagnostics:
-                    print(f"{args.file_path}:{diagnostic['line']}:{diagnostic['column']}: {diagnostic['message']} ({diagnostic['path']})")
+                    path = str(diagnostic["path"])
+                    path = "".join(
+                        f"\\u{ord(char):04x}" if ord(char) < 32 else char
+                        for char in path
+                    )
+                    print(f"{args.file_path}:{diagnostic['line']}:{diagnostic['column']}: {diagnostic['message']} ({path})")
         except (OSError, UnicodeError, ValueError, subprocess.SubprocessError, RecursionError) as exc:
             LOG.debug("Validator failed: %s", exc)
         finally:

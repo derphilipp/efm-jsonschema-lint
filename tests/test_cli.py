@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +16,7 @@ def run(monkeypatch, capsys, text, *args, output=None):
 
     def validator(command, **kwargs):
         calls.append((command, kwargs, Path(command[-1]).read_text(encoding="utf-8")))
-        return subprocess.CompletedProcess(command, 1, output or '{"errors":[]}', "")
+        return subprocess.CompletedProcess(command, 1, output if output is not None else '{"errors":[]}', "")
 
     monkeypatch.setattr(cli.subprocess, "run", validator)
     assert cli.main(["reported.json", *args]) == 0
@@ -32,11 +33,20 @@ def test_comments_preserve_positions_and_strings():
         cli.strip_comments("/*")
 
 
+@pytest.mark.parametrize("newline", ["\r", "\r\n"])
+def test_carriage_return_line_endings(newline):
+    text = newline.join(['{', '  // comment', '  "key": 1', '}'])
+    clean = cli.strip_comments(text)
+    assert json.loads(clean) == {"key": 1}
+    assert cli.locate("$.key", json.loads(clean), cli.positions(clean), clean) == (3, 3)
+
+
 @pytest.mark.parametrize(
     "path, expected",
     [
         ("$.objects[0].name", (5, 7)),
         ("/objects/0/name", (5, 7)),
+        ("#/objects/0/%6Eame", (5, 7)),
         ("$['a.b'][\"quote\\\"key\"]", (8, 11)),
         ("$.objects[0]", (4, 5)),
         ("$.missing", (1, 1)),
@@ -93,7 +103,7 @@ def test_json_output(monkeypatch, capsys):
     assert json.loads(result.out) == [{"file": "reported.json", "line": 1, "column": 16, "message": "bad value", "path": "$.x"}]
 
 
-@pytest.mark.parametrize("output", ["not json", " ", "{"])
+@pytest.mark.parametrize("output", ["not json", "", " ", "{"])
 def test_bad_validator_output_is_silent(monkeypatch, capsys, output):
     result, calls = run(monkeypatch, capsys, '{"$schema":"s"}', output=output)
     assert result.out == "" and result.err == ""
@@ -128,6 +138,15 @@ def test_file_fallback_is_explicit(monkeypatch, capsys, tmp_path):
     assert capsys.readouterr().out == ""
 
 
+def test_find_binary_in_isolated_python_environment(monkeypatch, tmp_path):
+    validator = tmp_path / "check-jsonschema"
+    validator.write_text("", encoding="utf-8")
+    validator.chmod(0o755)
+    monkeypatch.setattr(cli.sys, "executable", str(tmp_path / "python"))
+    monkeypatch.setenv("PATH", "")
+    assert cli.find_binary(None) == str(validator)
+
+
 def test_installed_cli_with_real_validator(tmp_path):
     executable = Path(sys.executable).parent / "efm-jsonschema-lint"
     validator = Path(sys.executable).parent / "check-jsonschema"
@@ -138,8 +157,9 @@ def test_installed_cli_with_real_validator(tmp_path):
         {"type": "integer"}, {"type": "boolean"}
     ]}}}), encoding="utf-8")
     result = subprocess.run(
-        [str(executable), "--schema", str(schema), "--check-jsonschema-bin", str(validator), "editor.jsonc"],
+        [str(executable), "--schema", str(schema), "editor.jsonc"],
         input='{\n "x": "bad" // comment\n}', capture_output=True, text=True, timeout=30, check=False,
+        env={**os.environ, "PATH": ""},
     )
     assert result.returncode == 0 and result.stderr == ""
     lines = result.stdout.splitlines()
@@ -157,3 +177,21 @@ def test_relative_extracted_schema_uses_document_directory(monkeypatch, capsys, 
     assert cli.main([str(tmp_path / "nested" / "document.json")]) == 0
     assert calls[0][5] == str(tmp_path / "nested" / "schema.json")
     assert capsys.readouterr().out == ""
+
+
+def test_real_validator_control_characters_in_key(tmp_path):
+    executable = Path(sys.executable).parent / "efm-jsonschema-lint"
+    validator = Path(sys.executable).parent / "check-jsonschema"
+    if not executable.exists() or not validator.exists():
+        pytest.skip("installed CLI and check-jsonschema required")
+    schema = tmp_path / "schema.json"
+    schema.write_text(json.dumps({"properties": {"a\nb": {"type": "integer"}}}), encoding="utf-8")
+    result = subprocess.run(
+        [str(executable), "--schema", str(schema), "--check-jsonschema-bin", str(validator), "editor.json"],
+        input='{\n "a\\nb": "bad"\n}', capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0 and result.stderr == ""
+    lines = result.stdout.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("editor.json:2:2: ")
+    assert lines[0].endswith(r" ($['a\u000ab'])")
