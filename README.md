@@ -37,8 +37,9 @@ positions remain unchanged. Trailing commas are not supported.
 Other options:
 
 * `--check-jsonschema-bin PATH`: select a validator executable. Otherwise the
-  adapter searches PATH, then configured virtualenv, uv and mise locations, and
-  `~/.local/bin`.
+  adapter searches PATH, the running Python environment (including pipx's
+  isolated environment), then configured virtualenv, uv and mise locations,
+  and `~/.local/bin`.
 * `--timeout SECONDS`: limit the entire validator process, including schema
   downloads (default 30 seconds).
 * `--format json`: output a JSON array with `file`, `line`, `column`, `message`
