@@ -17,7 +17,7 @@ efm-jsonschema-lint = "efm_jsonschema_lint.cli:main"
 test = ["pytest>=8,<10", "check-jsonschema>=0.40.0,<1"]
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
