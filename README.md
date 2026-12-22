@@ -11,9 +11,10 @@ pipx install efm-jsonschema-lint
 # Or: python -m pip install efm-jsonschema-lint
 ```
 
-Python 3.11 or newer is required. `check-jsonschema` is installed as a
-dependency in the same environment. For
-development, use `python -m pip install -e '.[test]'` and `python -m pytest`.
+Python 3.11 or newer is required. Install `check-jsonschema` (>=0.40.0,<1)
+separately, using whichever method you prefer (pipx, uv, mise, your system
+package manager, ...). For development, use
+`python -m pip install -e '.[test]'` and `python -m pytest`.
 
 ## Usage
 
@@ -37,9 +38,8 @@ positions remain unchanged. Trailing commas are not supported.
 Other options:
 
 * `--check-jsonschema-bin PATH`: select a validator executable. Otherwise the
-  adapter searches PATH, the running Python environment (including pipx's
-  isolated environment), then configured virtualenv, uv and mise locations,
-  and `~/.local/bin`.
+  adapter searches PATH, the running Python environment, then configured
+  virtualenv, uv and mise locations, and `~/.local/bin`.
 * `--timeout SECONDS`: limit the entire validator process, including schema
   downloads (default 30 seconds).
 * `--format json`: output a JSON array with `file`, `line`, `column`, `message`

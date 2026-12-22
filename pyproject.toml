@@ -5,13 +5,16 @@ description = "JSON Schema diagnostics for efm-langserver"
 readme = "README.md"
 requires-python = ">=3.11"
 license-files = ["LICENSE"]
-dependencies = ["check-jsonschema>=0.40.0,<1"]
+
+[project.urls]
+Homepage = "https://github.com/derphilipp/efm-jsonschema-lint"
+
 
 [project.scripts]
 efm-jsonschema-lint = "efm_jsonschema_lint.cli:main"
 
 [project.optional-dependencies]
-test = ["pytest>=8,<10"]
+test = ["pytest>=8,<10", "check-jsonschema>=0.40.0,<1"]
 
 [build-system]
 requires = ["setuptools>=68"]

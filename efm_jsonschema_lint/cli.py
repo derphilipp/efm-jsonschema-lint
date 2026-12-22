@@ -3,16 +3,15 @@ import ast
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from . import __version__
-
 
 LOG = logging.getLogger("efm_jsonschema_lint")
 LINE_END = re.compile(r"[\r\n]")
@@ -37,7 +36,7 @@ def strip_comments(text):
         elif char == '"':
             in_string = True
             i += 1
-        elif text[i:i + 2] in ("//", "/*"):
+        elif text[i : i + 2] in ("//", "/*"):
             block = text[i + 1] == "*"
             if block:
                 end = text.find("*/", i + 2)
@@ -106,7 +105,9 @@ def parse_path(path):
     if path.startswith("#"):
         path = unquote(path[1:])
     if path.startswith("/"):
-        return [part.replace("~1", "/").replace("~0", "~") for part in path[1:].split("/")]
+        return [
+            part.replace("~1", "/").replace("~0", "~") for part in path[1:].split("/")
+        ]
     if path in ("", "$", "#"):
         return []
     if not path.startswith("$"):
@@ -215,9 +216,26 @@ def find_binary(explicit):
     for env in ("VIRTUAL_ENV", "UV_TOOL_BIN_DIR", "MISE_DATA_DIR"):
         if os.environ.get(env):
             base = Path(os.environ[env])
-            candidates.append(base / ("installs/check-jsonschema/latest/bin" if env == "MISE_DATA_DIR" else "bin" if env == "VIRTUAL_ENV" else "") / "check-jsonschema")
+            candidates.append(
+                base
+                / (
+                    "installs/check-jsonschema/latest/bin"
+                    if env == "MISE_DATA_DIR"
+                    else "bin"
+                    if env == "VIRTUAL_ENV"
+                    else ""
+                )
+                / "check-jsonschema"
+            )
     candidates.append(Path.home() / ".local/bin/check-jsonschema")
-    return next((str(path) for path in candidates if path.is_file() and os.access(path, os.X_OK)), "check-jsonschema")
+    return next(
+        (
+            str(path)
+            for path in candidates
+            if path.is_file() and os.access(path, os.X_OK)
+        ),
+        "check-jsonschema",
+    )
 
 
 def positive_float(value):
@@ -231,13 +249,21 @@ def positive_float(value):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Adapt check-jsonschema diagnostics for efm-langserver")
+    parser = argparse.ArgumentParser(
+        description="Adapt check-jsonschema diagnostics for efm-langserver"
+    )
     parser.add_argument("file_path", help="filename to report in diagnostics")
-    parser.add_argument("--file", action="store_true", help="read file_path if stdin is empty or a TTY")
+    parser.add_argument(
+        "--file", action="store_true", help="read file_path if stdin is empty or a TTY"
+    )
     parser.add_argument("--check-jsonschema-bin", metavar="PATH")
     parser.add_argument("--schema", help="schema URL or path")
     parser.add_argument("--format", choices=("efm", "json"), default="efm")
-    parser.add_argument("--no-stdin-schema-check", action="store_true", help="do not extract $schema from stdin")
+    parser.add_argument(
+        "--no-stdin-schema-check",
+        action="store_true",
+        help="do not extract $schema from stdin",
+    )
     parser.add_argument("--timeout", type=positive_float, default=30)
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--debug-log", metavar="PATH")
@@ -246,7 +272,11 @@ def main(argv=None):
     handler = None
     if args.verbose or args.debug_log:
         try:
-            handler = logging.FileHandler(args.debug_log, encoding="utf-8") if args.debug_log else logging.StreamHandler()
+            handler = (
+                logging.FileHandler(args.debug_log, encoding="utf-8")
+                if args.debug_log
+                else logging.StreamHandler()
+            )
             LOG.addHandler(handler)
             LOG.setLevel(logging.DEBUG)
             LOG.propagate = False
@@ -261,9 +291,19 @@ def main(argv=None):
             clean = strip_comments(text)
             document = json.loads(clean)
             schema = args.schema
-            if schema is None and not (from_stdin and args.no_stdin_schema_check) and isinstance(document, dict):
+            if (
+                schema is None
+                and not (from_stdin and args.no_stdin_schema_check)
+                and isinstance(document, dict)
+            ):
                 schema = document.get("$schema")
-                if isinstance(schema, str) and schema and schema != "-" and not urlsplit(schema).scheme and not os.path.isabs(schema):
+                if (
+                    isinstance(schema, str)
+                    and schema
+                    and schema != "-"
+                    and not urlsplit(schema).scheme
+                    and not os.path.isabs(schema)
+                ):
                     schema = str(Path(args.file_path).absolute().parent / schema)
             if not isinstance(schema, str) or not schema or schema == "-":
                 return 0
@@ -274,13 +314,34 @@ def main(argv=None):
 
         temp_path = None
         try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".json", delete=False) as temp:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", suffix=".json", delete=False
+            ) as temp:
                 temp_path = temp.name
                 temp.write(clean)
-            command = [find_binary(args.check_jsonschema_bin), "-v", "-o", "json", "--schemafile", schema, temp_path]
+            command = [
+                find_binary(args.check_jsonschema_bin),
+                "-v",
+                "-o",
+                "json",
+                "--schemafile",
+                schema,
+                temp_path,
+            ]
             LOG.debug("Running validator: %r", command)
-            process = subprocess.run(command, check=False, capture_output=True, text=True, timeout=args.timeout, stdin=subprocess.DEVNULL)
-            LOG.debug("Validator exit code: %s; stderr: %s", process.returncode, process.stderr)
+            process = subprocess.run(
+                command,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=args.timeout,
+                stdin=subprocess.DEVNULL,
+            )
+            LOG.debug(
+                "Validator exit code: %s; stderr: %s",
+                process.returncode,
+                process.stderr,
+            )
             output = json.loads(process.stdout)
             diagnostics = []
             seen = set()
@@ -291,7 +352,15 @@ def main(argv=None):
                 if identity in seen:
                     continue
                 seen.add(identity)
-                diagnostics.append({"file": args.file_path, "line": line, "column": column, "message": message, "path": path})
+                diagnostics.append(
+                    {
+                        "file": args.file_path,
+                        "line": line,
+                        "column": column,
+                        "message": message,
+                        "path": path,
+                    }
+                )
             if args.format == "json":
                 print(json.dumps(diagnostics, ensure_ascii=False))
             else:
@@ -301,8 +370,16 @@ def main(argv=None):
                         f"\\u{ord(char):04x}" if ord(char) < 32 else char
                         for char in path
                     )
-                    print(f"{args.file_path}:{diagnostic['line']}:{diagnostic['column']}: {diagnostic['message']} ({path})")
-        except (OSError, UnicodeError, ValueError, subprocess.SubprocessError, RecursionError) as exc:
+                    print(
+                        f"{args.file_path}:{diagnostic['line']}:{diagnostic['column']}: {diagnostic['message']} ({path})"
+                    )
+        except (
+            OSError,
+            UnicodeError,
+            ValueError,
+            subprocess.SubprocessError,
+            RecursionError,
+        ) as exc:
             LOG.debug("Validator failed: %s", exc)
         finally:
             if temp_path:
